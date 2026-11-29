@@ -216,7 +216,7 @@ public sealed class OverrunWatcher : BackgroundService
             var timers = (await TimerReader.AllAsync(_serviceProvider, ct).ConfigureAwait(false))
                 .Where(t => t.Status is RecordingStatus.New or RecordingStatus.InProgress
                     && !buffers.Contains(t.Id)
-                    && t.StartDate < now.AddHours(14) && t.EndDate > now.AddMinutes(-5))
+                    && t.StartDate < now.AddHours(14) && (t.EndDate > now.AddMinutes(-5) || StillInExtraTime(t, now)))
                 .OrderBy(t => t.StartDate)
                 .ToList();
 
@@ -552,8 +552,10 @@ public sealed class OverrunWatcher : BackgroundService
             {
                 w.State = "toolate";
                 w.Note = "Already recording: Jellyfin doesn't take a new end once a recording has started";
+                return;
             }
 
+            await TrimAfterFinalAsync(t, w, done, a.Anchor, end, known, cfg, active, now, ct).ConfigureAwait(false);
             return;
         }
 
@@ -649,6 +651,83 @@ public sealed class OverrunWatcher : BackgroundService
         if (wanted > cap)
         {
             await AlertAsync(cfg, "overrun-cap:" + t.Id, $"{w.Title} may miss its end", $"{w.GameTitle} is running late ({w.GameStatus}). {w.Title} on {w.ChannelName} wanted {wanted} extra minutes; it got the {cap}-minute cap.", w, ct).ConfigureAwait(false);
+        }
+    }
+
+    private readonly ConcurrentDictionary<string, bool> _trimmed = new();
+
+    // A show after a game still recording into its extra time: kept watched, so it can be stopped
+    // once the game's real end is known (see TrimAfterFinalAsync).
+    private bool StillInExtraTime(TimerInfoDto t, DateTime now) =>
+        t.Status == RecordingStatus.InProgress
+        && t.EndDate.AddSeconds(Math.Max(0, t.PostPaddingSeconds)) > now
+        && _store.ChangeFor(t.Id, t.StartDate) is { ExtraMinutes: > 0 } c
+        && c.Reason.StartsWith("game", StringComparison.Ordinal);
+
+    /// <summary>
+    /// The extra time was given from an estimate before the show started (Jellyfin can't take a new
+    /// end after that). Once the game is final its real end is known: stop the recording then, rather
+    /// than at the estimated end. Never before the show's own listed end (a timer cancelled while its
+    /// programme is still listed as on may be made again by a series rule).
+    /// </summary>
+    private async Task TrimAfterFinalAsync(TimerInfoDto t, Watch w, OverrunStore.Change done, DateTime anchor, DateTime? end, bool known, PluginConfiguration cfg, bool active, DateTime now, CancellationToken ct)
+    {
+        if (!cfg.OverrunStopWhenFinal || done.UserKept || done.ExtraMinutes <= 0 || end is not { } e || !known
+            || !w.GameStatus.StartsWith("Final", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var cap = Math.Clamp(cfg.OverrunCapMinutes, 5, 360);
+        var needed = Math.Min(cap, (int)Math.Ceiling(Math.Max(0, (e - anchor).TotalMinutes + cfg.OverrunMarginMinutes)));
+        if (needed > done.ExtraMinutes - 2)
+        {
+            return; // the estimate was about right (or short): nothing to trim
+        }
+
+        var origPost = done.OriginalPostPadding;
+        var post = (needed > 0 ? (cfg.OverrunKeepPadding ? origPost + (needed * 60) : Math.Max(origPost, needed * 60)) : origPost)
+            + (done.UserExtraMinutes * 60);
+        var stopAt = t.EndDate.AddSeconds(Math.Max(0, post));
+        if (stopAt < t.EndDate)
+        {
+            stopAt = t.EndDate;
+        }
+
+        var planned = t.EndDate.AddSeconds(Math.Max(0, t.PostPaddingSeconds));
+        if (stopAt >= planned.AddMinutes(-2))
+        {
+            return;
+        }
+
+        w.Note = $"Game over: stops at {Local(stopAt)} instead of {Local(planned)} (+{needed} min, not +{done.ExtraMinutes})";
+        if (!active || now < stopAt || _trimmed.ContainsKey(t.Id))
+        {
+            return;
+        }
+
+        _trimmed[t.Id] = true;
+        try
+        {
+            await LiveTv.CancelTimer(t.Id).ConfigureAwait(false);
+            Note($"{w.Title} ({w.ChannelName}): stopped at {Local(now)}, {Math.Round((planned - now).TotalMinutes)} min before its estimated end: {w.GameTitle} was over at {w.GameStatus.Replace("Final, ", string.Empty, StringComparison.Ordinal)}");
+            _store.Save(new OverrunStore.Change
+            {
+                TimerId = done.TimerId,
+                StartUtc = done.StartUtc,
+                Title = done.Title,
+                OriginalPrePadding = done.OriginalPrePadding,
+                OriginalPostPadding = done.OriginalPostPadding,
+                ExtraMinutes = needed,
+                LaterStartMinutes = done.LaterStartMinutes,
+                Reason = "stopped when the game was over",
+                ChangedUtc = DateTime.UtcNow,
+                UserExtraMinutes = done.UserExtraMinutes
+            });
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or KeyNotFoundException)
+        {
+            _logger.LogWarning(ex, "Could not stop {Title} early", w.Title);
         }
     }
 
@@ -957,6 +1036,7 @@ public sealed class OverrunWatcher : BackgroundService
                 ProgramId = w.ProgramId.ToString("N"),
                 TimerId = w.TimerId,
                 ChannelId = w.ChannelId.ToString("N"),
+                Title = w.Title,
                 Role = w.Role,
                 ExtraMinutes = extra,
                 EstimateMinutes = estimate,
@@ -1061,6 +1141,9 @@ public sealed class OverrunWatcher : BackgroundService
         public string TimerId { get; set; } = string.Empty;
 
         public string ChannelId { get; set; } = string.Empty;
+
+        /// <summary>The recording's programme title ("Still recording … until 1:17").</summary>
+        public string Title { get; set; } = string.Empty;
 
         /// <summary>"after", "game", "followup".</summary>
         public string Role { get; set; } = string.Empty;

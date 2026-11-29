@@ -48,8 +48,15 @@ public static class Estimator
                     return (left * perMinute) + (g.Period <= 2 ? 15 : 0) + (g.Period == 4 && left < 5 ? 8 : 0);
                 }
 
-                // Overtime: NFL has a 10-minute period; college plays possessions with no clock.
-                return g.Kind == SportKinds.Nfl ? (clockMin * perMinute) + 5 : 20;
+                // Overtime: NFL has a 10-minute period; college plays possessions with no clock:
+                // a round of two possessions in the first two, then alternating two-point tries
+                // (quick). Washington at Oregon (2026-11-28) was told 20 min in 2OT and ended in 5.
+                if (g.Kind == SportKinds.Nfl)
+                {
+                    return (clockMin * perMinute) + 5;
+                }
+
+                return g.Period <= 5 ? 15 : g.Period == 6 ? 10 : 6;
             }
 
             case SportKinds.Basketball:

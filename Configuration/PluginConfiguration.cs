@@ -215,6 +215,12 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>The recording's own end padding is kept on top of the extra time.</summary>
     public bool OverrunKeepPadding { get; set; } = true;
 
+    /// <summary>
+    /// A show already recording with estimated extra time is stopped once the game is final and
+    /// the extra time it really needed is up (Jellyfin can't take a new end once it has started).
+    /// </summary>
+    public bool OverrunStopWhenFinal { get; set; } = true;
+
     /// <summary>Alert when a recording is capped or a follow-up can't be recorded.</summary>
     public bool OverrunAlerts { get; set; } = true;
 

@@ -129,6 +129,7 @@
                 </div>
                 <div class="so-box">
                     <label class="so-check"><input type="checkbox" id="SoKeepPad" /><span><b>Keep the shows' own end padding too</b><br><span class="so-note">The extra time is added on top of it.</span></span></label>
+                    <label class="so-check"><input type="checkbox" id="SoStopFinal" /><span><b>Stop early once the game is over</b><br><span class="so-note">The extra time is decided from an estimate before the show starts; Jellyfin can't change it after that. With this on, a show still recording is stopped when the time it really needed (the game's end, postgame and margin) is up, never before its own listed end.</span></span></label>
                     <label class="so-check"><input type="checkbox" id="SoMoveStart" /><span><b>Also start the shows after a late game later</b><br><span class="so-note">Frees the tuner during the game. Off by default: a wrong estimate cuts off the start of the show. Only used when the game clock gives an estimate.</span></span></label>
                     <label class="so-check"><input type="checkbox" id="SoAlerts" /><span><b>Alert me</b> when a recording is capped or a follow-up can't be recorded<br><span class="so-note">As a "short recording" problem, sent where the Alerts page says. Active mode only.</span></span></label>
                 </div>
@@ -299,6 +300,7 @@
                 $("#SoFollow").value = String([0, 60, 120, 240].indexOf(c.OverrunFollowUpMinutes) >= 0 ? c.OverrunFollowUpMinutes : 120);
                 $("#SoKeepPad").checked = !!c.OverrunKeepPadding;
                 $("#SoMoveStart").checked = !!c.OverrunMoveStart;
+                $("#SoStopFinal").checked = c.OverrunStopWhenFinal !== false;
                 $("#SoAlerts").checked = !!c.OverrunAlerts;
                 $("#SoDefaultChannel").value = c.OverrunDefaultChannel || "shift";
                 $("#SoMarks").value = c.OverrunGuideMarks || "affected";
@@ -323,6 +325,7 @@
                 c.OverrunFollowUpMinutes = parseInt($("#SoFollow").value, 10) || 0;
                 c.OverrunKeepPadding = $("#SoKeepPad").checked;
                 c.OverrunMoveStart = $("#SoMoveStart").checked;
+                c.OverrunStopWhenFinal = $("#SoStopFinal").checked;
                 c.OverrunAlerts = $("#SoAlerts").checked;
                 c.OverrunDefaultChannel = $("#SoDefaultChannel").value;
                 c.OverrunGuideMarks = $("#SoMarks").value;
