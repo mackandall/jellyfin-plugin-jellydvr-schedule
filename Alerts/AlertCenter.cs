@@ -33,7 +33,10 @@ public static class AlertKinds
     /// <summary>A recording taken off the schedule because a tuner device had no free input.</summary>
     public const string Skipped = "skipped";
 
-    public static readonly string[] All = { Failed, Short, Tuner, Space, Guide, Skipped };
+    /// <summary>A missing episode Episode History's Keep watching waits for turned up in the guide (news, not a fault).</summary>
+    public const string Missing = "missing";
+
+    public static readonly string[] All = { Failed, Short, Tuner, Space, Guide, Skipped, Missing };
 }
 
 /// <summary>A problem reported to <see cref="AlertCenter"/> (also the shape of an inbox file).</summary>
